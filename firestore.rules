@@ -1,0 +1,201 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidMode(mode) {
+      return mode in ['SOLO', 'DUO', 'SQUAD'];
+    }
+
+    function isValidGraphics(profile) {
+      return profile in ['SMOOTH', 'BALANCED', 'HD', 'ULTRA'];
+    }
+
+    function isValidFps(fps) {
+      return fps in [30, 60, 90, 120];
+    }
+
+    function isValidPlayerProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.callsign is string && data.callsign.size() >= 2 && data.callsign.size() <= 24 &&
+             data.level is int && data.level >= 1 && data.level <= 500 &&
+             data.xp is int && data.xp >= 0 && data.xp <= 100000000 &&
+             data.wins is int && data.wins >= 0 && data.wins <= 100000 &&
+             data.matchesPlayed is int && data.matchesPlayed >= 0 && data.matchesPlayed <= 500000 &&
+             data.kills is int && data.kills >= 0 && data.kills <= 1000000 &&
+             data.damageDealt is int && data.damageDealt >= 0 && data.damageDealt <= 500000000 &&
+             data.revives is int && data.revives >= 0 && data.revives <= 100000 &&
+             isValidMode(data.selectedMode) &&
+             data.selectedOperatorId is string && data.selectedOperatorId.size() >= 1 && data.selectedOperatorId.size() <= 40 &&
+             data.selectedSkinId is string && data.selectedSkinId.size() >= 1 && data.selectedSkinId.size() <= 40 &&
+             data.primaryWeaponId is string && data.primaryWeaponId.size() >= 1 && data.primaryWeaponId.size() <= 40 &&
+             data.secondaryWeaponId is string && data.secondaryWeaponId.size() >= 1 && data.secondaryWeaponId.size() <= 40 &&
+             isValidGraphics(data.graphicsProfile) &&
+             isValidFps(data.targetFps) &&
+             data.batterySaver is bool &&
+             data.masterVolume is int && data.masterVolume >= 0 && data.masterVolume <= 100 &&
+             data.sfxVolume is int && data.sfxVolume >= 0 && data.sfxVolume <= 100 &&
+             data.musicVolume is int && data.musicVolume >= 0 && data.musicVolume <= 100 &&
+             data.sensitivity is int && data.sensitivity >= 10 && data.sensitivity <= 200 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMatchRecord(data) {
+      return isValidMode(data.mode) &&
+             data.placement is int && data.placement >= 1 && data.placement <= 60 &&
+             data.totalPlayers is int && data.totalPlayers >= 1 && data.totalPlayers <= 60 &&
+             data.kills is int && data.kills >= 0 && data.kills <= 60 &&
+             data.damageDealt is int && data.damageDealt >= 0 && data.damageDealt <= 50000 &&
+             data.survivalSeconds is int && data.survivalSeconds >= 0 && data.survivalSeconds <= 3600 &&
+             data.xpEarned is int && data.xpEarned >= 0 && data.xpEarned <= 10000 &&
+             data.revives is int && data.revives >= 0 && data.revives <= 20 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAchievementRecord(data) {
+      return data.code is string && data.code.size() >= 1 && data.code.size() <= 40 &&
+             data.unlockedAt is timestamp && data.unlockedAt <= request.time;
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.callsign is string && data.callsign.size() >= 2 && data.callsign.size() <= 24 &&
+             data.level is int && data.level >= 1 && data.level <= 500 &&
+             data.wins is int && data.wins >= 0 && data.wins <= 100000 &&
+             data.kills is int && data.kills >= 0 && data.kills <= 1000000 &&
+             data.matchesPlayed is int && data.matchesPlayed >= 0 && data.matchesPlayed <= 500000 &&
+             data.rating is int && data.rating >= 0 && data.rating <= 100000 &&
+             data.publicBoard is bool &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'callsign', 'level', 'xp', 'wins', 'matchesPlayed',
+                         'kills', 'damageDealt', 'revives', 'selectedMode',
+                         'selectedOperatorId', 'selectedSkinId', 'primaryWeaponId',
+                         'secondaryWeaponId', 'graphicsProfile', 'targetFps',
+                         'batterySaver', 'masterVolume', 'sfxVolume', 'musicVolume',
+                         'sensitivity', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'callsign', 'level', 'xp', 'wins', 'matchesPlayed',
+                         'kills', 'damageDealt', 'revives', 'selectedMode',
+                         'selectedOperatorId', 'selectedSkinId', 'primaryWeaponId',
+                         'secondaryWeaponId', 'graphicsProfile', 'targetFps',
+                         'batterySaver', 'masterVolume', 'sfxVolume', 'musicVolume',
+                         'sensitivity', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidPlayerProfile(incoming());
+
+      allow update: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidPlayerProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'callsign', 'level', 'xp', 'wins', 'matchesPlayed',
+                         'kills', 'damageDealt', 'revives', 'selectedMode',
+                         'selectedOperatorId', 'selectedSkinId', 'primaryWeaponId',
+                         'secondaryWeaponId', 'graphicsProfile', 'targetFps',
+                         'batterySaver', 'masterVolume', 'sfxVolume', 'musicVolume',
+                         'sensitivity', 'updatedAt'
+                       ]);
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /matches/{matchId} {
+        allow get: if isValidId(userId) && isValidId(matchId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(userId) &&
+                         isValidId(matchId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'mode', 'placement', 'totalPlayers', 'kills',
+                           'damageDealt', 'survivalSeconds', 'xpEarned', 'revives', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'mode', 'placement', 'totalPlayers', 'kills',
+                           'damageDealt', 'survivalSeconds', 'xpEarned', 'revives', 'createdAt'
+                         ]) &&
+                         isValidMatchRecord(incoming());
+
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(matchId) && isOwner(userId);
+      }
+
+      match /achievements/{achievementId} {
+        allow get: if isValidId(userId) && isValidId(achievementId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(userId) &&
+                         isValidId(achievementId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll(['code', 'unlockedAt']) &&
+                         incoming().keys().hasOnly(['code', 'unlockedAt']) &&
+                         isValidAchievementRecord(incoming());
+
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(achievementId) && isOwner(userId);
+      }
+    }
+
+    match /leaderboards/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || existing().publicBoard == true);
+      allow list: if isSignedIn() && resource.data.publicBoard == true && request.query.limit <= 50;
+
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'callsign', 'level', 'wins', 'kills',
+                         'matchesPlayed', 'rating', 'publicBoard', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'callsign', 'level', 'wins', 'kills',
+                         'matchesPlayed', 'rating', 'publicBoard', 'updatedAt'
+                       ]) &&
+                       isValidLeaderboardEntry(incoming());
+
+      allow update: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidLeaderboardEntry(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'callsign', 'level', 'wins', 'kills',
+                         'matchesPlayed', 'rating', 'publicBoard', 'updatedAt'
+                       ]);
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+  }
+}

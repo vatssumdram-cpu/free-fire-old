@@ -1,0 +1,141 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Authenticated player profile, progression, loadout, cosmetic skin, and device settings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "callsign": { "type": "string", "description": "Player display callsign (2-24 chars)." },
+        "level": { "type": "integer", "description": "Current progression level." },
+        "xp": { "type": "integer", "description": "Total accumulated XP." },
+        "wins": { "type": "integer", "description": "Total Victory Royale wins." },
+        "matchesPlayed": { "type": "integer", "description": "Total completed matches." },
+        "kills": { "type": "integer", "description": "Lifetime eliminations." },
+        "damageDealt": { "type": "integer", "description": "Lifetime damage dealt." },
+        "revives": { "type": "integer", "description": "Lifetime teammate revives." },
+        "selectedMode": { "type": "string", "enum": ["SOLO", "DUO", "SQUAD"] },
+        "selectedOperatorId": { "type": "string" },
+        "selectedSkinId": { "type": "string" },
+        "primaryWeaponId": { "type": "string" },
+        "secondaryWeaponId": { "type": "string" },
+        "graphicsProfile": { "type": "string", "enum": ["SMOOTH", "BALANCED", "HD", "ULTRA"] },
+        "targetFps": { "type": "integer", "enum": [30, 60, 90, 120] },
+        "batterySaver": { "type": "boolean" },
+        "masterVolume": { "type": "integer" },
+        "sfxVolume": { "type": "integer" },
+        "musicVolume": { "type": "integer" },
+        "sensitivity": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on create." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on update." }
+      },
+      "required": [
+        "userId",
+        "callsign",
+        "level",
+        "xp",
+        "wins",
+        "matchesPlayed",
+        "kills",
+        "damageDealt",
+        "revives",
+        "selectedMode",
+        "selectedOperatorId",
+        "selectedSkinId",
+        "primaryWeaponId",
+        "secondaryWeaponId",
+        "graphicsProfile",
+        "targetFps",
+        "batterySaver",
+        "masterVolume",
+        "sfxVolume",
+        "musicVolume",
+        "sensitivity",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Summary of a completed DROPZONE match for history and progression.",
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["SOLO", "DUO", "SQUAD"] },
+        "placement": { "type": "integer" },
+        "totalPlayers": { "type": "integer" },
+        "kills": { "type": "integer" },
+        "damageDealt": { "type": "integer" },
+        "survivalSeconds": { "type": "integer" },
+        "xpEarned": { "type": "integer" },
+        "revives": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on create." }
+      },
+      "required": [
+        "mode",
+        "placement",
+        "totalPlayers",
+        "kills",
+        "damageDealt",
+        "survivalSeconds",
+        "xpEarned",
+        "revives",
+        "createdAt"
+      ]
+    },
+    "AchievementRecord": {
+      "title": "AchievementRecord",
+      "description": "Unlocked achievement badge for a player.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "unlockedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on unlock." }
+      },
+      "required": ["code", "unlockedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII competitive ranking row visible to signed-in players.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "callsign": { "type": "string" },
+        "level": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "kills": { "type": "integer" },
+        "matchesPlayed": { "type": "integer" },
+        "rating": { "type": "integer" },
+        "publicBoard": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on update." }
+      },
+      "required": [
+        "userId",
+        "callsign",
+        "level",
+        "wins",
+        "kills",
+        "matchesPlayed",
+        "rating",
+        "publicBoard",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Private player profile, progression, loadout, and settings scoped strictly to owner."
+    },
+    "/users/{userId}/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchRecord" },
+      "description": "Match history subcollection scoped strictly to owner."
+    },
+    "/users/{userId}/achievements/{achievementId}": {
+      "schema": { "$ref": "#/entities/AchievementRecord" },
+      "description": "Unlocked achievements subcollection scoped strictly to owner."
+    },
+    "/leaderboards/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Non-PII competitive leaderboard entries readable by signed-in players when publicBoard is true."
+    }
+  }
+}

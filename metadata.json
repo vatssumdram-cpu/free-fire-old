@@ -1,0 +1,6 @@
+{
+  "name": "Old Free Fire",
+  "description": "Classic 2018-style 16:9 mobile Battle Royale shooter with Guest and Google sign-in, Solo/Duo/Squad modes, golden-hour island lobby, compass HUD, custom loadouts, shrinking safe zone, and cloud leaderboards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

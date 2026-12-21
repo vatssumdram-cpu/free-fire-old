@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">Old Free Fire</string>
+    <string name="tagline">20 PLAYERS · 10 MINUTES · 1 SURVIVOR</string>
+    <string name="auth_headline">OLD FREE FIRE</string>
+    <string name="auth_subtitle">Classic island survival in 16:9 widescreen. Sign in with Google to sync stats online, or tap Guest to drop right in.</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_in_guest">Guest</string>
+    <string name="fair_play_badge">CLASSIC 2018 · FAIR PLAY</string>
+    <string name="cd_splash_art">Old Free Fire classic island key art</string>
+    <string name="cd_operator_art">Selected survivor character preview</string>
+    <string name="cd_lobby_banner">Classic sunlit island lobby backdrop</string>
+    <string name="cd_island_map">Classic island tactical satellite map</string>
+    <string name="cd_app_emblem">Old Free Fire emblem</string>
+    <string name="deploy_now">START</string>
+    <string name="matchmaking_title">MATCHMAKING</string>
+    <string name="matchmaking_cancel">Cancel</string>
+    <string name="nav_lobby">Lobby</string>
+    <string name="nav_loadout">Vault</string>
+    <string name="nav_operators">Character</string>
+    <string name="nav_ranks">Ranks</string>
+    <string name="nav_profile">Profile</string>
+</resources>
