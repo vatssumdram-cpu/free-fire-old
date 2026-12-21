@@ -2,7 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,8 +22,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,15 +36,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.R
+import androidx.compose.ui.unit.sp
 import com.example.model.GameCatalog
 import com.example.model.GameMode
+import com.example.ui.components.IndiaMapGeometry.drawIndiaLandmass
 import com.example.ui.components.ScreenSectionHeader
 import com.example.ui.components.TacticalCard
 import com.example.ui.theme.BorderHairline
@@ -52,11 +54,13 @@ import com.example.ui.theme.SignalEmerald
 import com.example.ui.theme.SlateContainer
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.TrophyGold
 import com.example.ui.theme.ZoneCyan
 
 @Composable
 fun ModeSelectionScreen(
     selectedModeId: String,
+    isGuest: Boolean,
     onSelectMode: (GameMode) -> Unit,
     onBack: () -> Unit
 ) {
@@ -73,129 +77,145 @@ fun ModeSelectionScreen(
             IconButton(onClick = onBack, modifier = Modifier.testTag("mode_back_button")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
             }
-            ScreenSectionHeader(eyebrow = "Verdant Reach Island", title = "Select Game Mode")
+            ScreenSectionHeader(eyebrow = "India Map · 40 Players · All 28 States", title = "Select Game Mode")
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
 
         GameMode.entries.forEach { mode ->
             val selected = mode.id == selectedModeId
+            val lockedForGuest = mode.requiresLogin && isGuest
             val icon = when (mode) {
                 GameMode.SOLO -> Icons.Filled.Person
                 GameMode.DUO -> Icons.Filled.Group
                 GameMode.SQUAD -> Icons.Filled.Groups
+                GameMode.RANKED_SQUAD -> Icons.Filled.EmojiEvents
             }
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = if (selected) FlareOrange.copy(alpha = 0.14f) else SlateContainer,
                 border = BorderStroke(
                     width = if (selected) 2.dp else 1.dp,
-                    color = if (selected) FlareOrange else BorderHairline
+                    color = if (selected) FlareOrange else if (mode.isRanked) TrophyGold.copy(alpha = 0.5f) else BorderHairline
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 12.dp)
+                    .padding(bottom = 10.dp)
                     .clickable { onSelectMode(mode) }
                     .testTag("select_mode_${mode.id.lowercase()}")
             ) {
                 Row(
-                    modifier = Modifier.padding(18.dp),
+                    modifier = Modifier.padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(52.dp)
+                            .size(48.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) FlareOrange else ObsidianVoid),
+                            .background(if (selected) FlareOrange else if (mode.isRanked) TrophyGold.copy(alpha = 0.2f) else ObsidianVoid),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = icon,
+                            imageVector = if (lockedForGuest) Icons.Filled.Lock else icon,
                             contentDescription = null,
-                            tint = if (selected) ObsidianVoid else ZoneCyan,
-                            modifier = Modifier.size(28.dp)
+                            tint = if (selected) ObsidianVoid else if (mode.isRanked) TrophyGold else ZoneCyan,
+                            modifier = Modifier.size(26.dp)
                         )
                     }
-                    Spacer(Modifier.width(14.dp))
+                    Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = mode.label,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = TextPrimary,
+                            text = if (mode.isRanked) "${mode.label} 4-PLAYER SQUAD" else "${mode.label} · 40 PLAYERS",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = if (mode.isRanked) TrophyGold else TextPrimary,
                             fontWeight = FontWeight.Bold
                         )
+                        Text(mode.summary, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                         Text(
-                            text = mode.summary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = if (mode.reviveEnabled) "REVIVES ENABLED" else "NO REVIVES · PURE SURVIVAL",
+                            text = when {
+                                lockedForGuest -> "GOOGLE / FACEBOOK LOGIN REQUIRED FOR RANKED"
+                                mode.isRanked -> "2X RANK POINTS · UPGRADE TO LV.8 LEGEND"
+                                mode.reviveEnabled -> "REVIVES + SQUAD COMMUNICATION ENABLED"
+                                else -> "FREE OFFLINE & ONLINE · 40 SURVIVORS"
+                            },
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (mode.reviveEnabled) SignalEmerald else FlareOrange
+                            color = if (lockedForGuest) FlareOrange else if (mode.isRanked) TrophyGold else SignalEmerald
                         )
                     }
                     if (selected) {
-                        Icon(
-                            imageVector = Icons.Filled.CheckCircle,
-                            contentDescription = "Selected",
-                            tint = FlareOrange,
-                            modifier = Modifier.size(26.dp)
-                        )
+                        Icon(Icons.Filled.CheckCircle, contentDescription = "Selected", tint = FlareOrange, modifier = Modifier.size(24.dp))
                     }
                 }
             }
         }
 
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "ACTIVE MAP INTEL · VERDANT REACH",
-            style = MaterialTheme.typography.labelMedium,
-            color = ZoneCyan
-        )
+        Spacer(Modifier.height(10.dp))
+        Text("INDIA MAP · ALL 28 STATES & LOOT HOUSES", style = MaterialTheme.typography.labelMedium, color = ZoneCyan)
         Spacer(Modifier.height(8.dp))
 
-        TacticalCard(accentColor = ZoneCyan.copy(alpha = 0.4f), modifier = Modifier.fillMaxWidth()) {
+        TacticalCard(accentColor = ZoneCyan.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(12.dp)) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_island_map),
-                    contentDescription = stringResource(R.string.cd_island_map),
-                    contentScale = ContentScale.Crop,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(210.dp)
+                        .height(230.dp)
                         .clip(RoundedCornerShape(10.dp))
-                )
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawIndiaLandmass(0f, 0f, size.width, size.height)
+                        GameCatalog.indiaStates.forEach { st ->
+                            val cx = st.xNorm * size.width
+                            val cy = st.yNorm * size.height
+                            drawCircle(color = Color(st.colorHex).copy(alpha = 0.85f), radius = 12f, center = Offset(cx, cy))
+                            drawCircle(
+                                color = if (st.lootTier == "HIGH") FlareOrange else SignalEmerald,
+                                radius = 4f,
+                                center = Offset(cx, cy)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "28 STATES · EVERY HOUSE HAS WEAPONS",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .background(ObsidianVoid.copy(alpha = 0.78f))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+
                 Spacer(Modifier.height(12.dp))
-                GameCatalog.islandPois.chunked(2).forEach { row ->
+                GameCatalog.indiaStates.chunked(2).forEach { pair ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = 3.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        row.forEach { poi ->
+                        pair.forEach { st ->
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = ObsidianVoid,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = poi.name,
+                                        text = "${st.shortName} · ${st.name}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = TextPrimary,
+                                        maxLines = 1,
                                         modifier = Modifier.weight(1f)
                                     )
                                     Text(
-                                        text = poi.lootTier,
+                                        text = "${st.houseCount}H · ${st.lootTier}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (poi.lootTier == "HIGH") FlareOrange else ZoneCyan,
+                                        color = if (st.lootTier == "HIGH") FlareOrange else ZoneCyan,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }

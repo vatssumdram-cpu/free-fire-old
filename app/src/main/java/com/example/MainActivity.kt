@@ -14,12 +14,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -41,6 +44,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.signOutUser
 import com.example.data.DropzoneRepository
+import com.example.data.LocalOfflineStore
 import com.example.model.GameCatalog
 import com.example.model.GameMode
 import com.example.ui.components.DropzoneBottomBar
@@ -57,9 +61,12 @@ import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ResultsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SplashScreen
+import com.example.ui.theme.CarbonSurface
 import com.example.ui.theme.DropzoneTheme
 import com.example.ui.theme.FlareOrange
 import com.example.ui.theme.ObsidianVoid
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 import com.example.viewmodel.AppScreen
 import com.example.viewmodel.DropzoneViewModel
 import com.example.viewmodel.UiState
@@ -143,19 +150,22 @@ private fun AuthenticatedDropzoneApp(
         key = if (isGuest) "guest_local" else currentUserId,
         factory = viewModelFactory {
             initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) { "APPLICATION_KEY missing" }
+                val offlineStore = LocalOfflineStore(app)
                 if (isGuest) {
                     DropzoneViewModel(
                         repository = null,
+                        offlineStore = offlineStore,
                         currentUserId = currentUserId,
                         initialDisplayName = initialDisplayName,
                         isGuest = true
                     )
                 } else {
-                    val app = checkNotNull(this[APPLICATION_KEY]) { "APPLICATION_KEY missing" }
                     val databaseId = app.getString(R.string.firestore_database_id)
                     val db = FirebaseFirestore.getInstance(databaseId)
                     DropzoneViewModel(
                         repository = DropzoneRepository(db),
+                        offlineStore = offlineStore,
                         currentUserId = currentUserId,
                         initialDisplayName = initialDisplayName,
                         isGuest = false
@@ -178,6 +188,12 @@ private fun AuthenticatedDropzoneApp(
     val activeEngine by vm.activeEngine.collectAsStateWithLifecycle()
     val lastResults by vm.lastResults.collectAsStateWithLifecycle()
     val toastMsg by vm.toastMessage.collectAsStateWithLifecycle()
+    val selectedClothId by vm.selectedClothId.collectAsStateWithLifecycle()
+    val selectedBackpackId by vm.selectedBackpackId.collectAsStateWithLifecycle()
+    val rankPoints by vm.rankPoints.collectAsStateWithLifecycle()
+    val squadNames by vm.lobbySquadNames.collectAsStateWithLifecycle()
+    val squadChat by vm.lobbySquadChat.collectAsStateWithLifecycle()
+    val showRankedLoginDialog by vm.showRankedLoginDialog.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(toastMsg) {
@@ -186,14 +202,46 @@ private fun AuthenticatedDropzoneApp(
         vm.clearToast()
     }
 
+    if (showRankedLoginDialog) {
+        AlertDialog(
+            onDismissRequest = { vm.dismissRankedLoginDialog() },
+            containerColor = CarbonSurface,
+            title = { Text("Login Required for Ranked", color = FlareOrange, style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Text(
+                    "To play Ranked 4-Player Squad matches and upgrade through Rank Levels 1–8 with cloud sync, sign in with Google (or configure Facebook in Firebase Console). Free offline India Map matches remain playable anytime!",
+                    color = TextSecondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.dismissRankedLoginDialog()
+                        onExitGuest()
+                    }
+                ) {
+                    Text("GO TO LOGIN", color = FlareOrange, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.dismissRankedLoginDialog() }) {
+                    Text("KEEP PLAYING FREE", color = TextPrimary)
+                }
+            }
+        )
+    }
+
     if (screen == AppScreen.IN_GAME && activeEngine != null) {
         val profile = (profileState as? UiState.Success)?.data
             ?: DropzoneViewModel.defaultProfile(currentUserId, initialDisplayName)
-        val skin = GameCatalog.skinById(profile.selectedSkinId)
+        val cloth = GameCatalog.clothById(selectedClothId)
+        val bag = GameCatalog.backpackById(selectedBackpackId)
         BattleRoyaleGameScreen(
             engine = activeEngine!!,
             targetFps = profile.targetFps.toInt(),
-            skinAccentHex = skin.accentHex,
+            clothPrimaryHex = cloth.primaryHex,
+            backpackColorHex = bag.colorHex,
             onMatchComplete = { summary -> vm.onMatchFinished(summary) }
         )
         return
@@ -249,6 +297,12 @@ private fun AuthenticatedDropzoneApp(
                                 when (screen) {
                                     AppScreen.LOBBY -> LobbyScreen(
                                         profile = profile,
+                                        selectedClothId = selectedClothId,
+                                        selectedBackpackId = selectedBackpackId,
+                                        rankPoints = rankPoints,
+                                        squadNames = squadNames,
+                                        squadChat = squadChat,
+                                        onSendSquadChat = { msg, q -> vm.sendLobbySquadMessage(msg, q) },
                                         onDeploy = { vm.startMatchmaking() },
                                         onOpenModeSelect = { vm.navigateTo(AppScreen.MODE_SELECT) },
                                         onOpenLoadout = { vm.navigateTo(AppScreen.LOADOUT) },
@@ -258,6 +312,7 @@ private fun AuthenticatedDropzoneApp(
                                     )
                                     AppScreen.MODE_SELECT -> ModeSelectionScreen(
                                         selectedModeId = profile.selectedMode,
+                                        isGuest = isGuest,
                                         onSelectMode = { vm.selectMode(it) },
                                         onBack = { vm.navigateBack() }
                                     )
@@ -268,6 +323,10 @@ private fun AuthenticatedDropzoneApp(
                                     )
                                     AppScreen.LOADOUT -> InventoryScreen(
                                         profile = profile,
+                                        selectedClothId = selectedClothId,
+                                        selectedBackpackId = selectedBackpackId,
+                                        onEquipCloth = { vm.selectCloth(it) },
+                                        onEquipBackpack = { vm.selectBackpack(it) },
                                         onEquipWeapon = { slot, id -> vm.equipWeapon(slot, id) }
                                     )
                                     AppScreen.OPERATORS -> OperatorsScreen(
@@ -277,6 +336,7 @@ private fun AuthenticatedDropzoneApp(
                                     )
                                     AppScreen.LEADERBOARDS -> LeaderboardScreen(
                                         currentUserId = currentUserId,
+                                        rankPoints = rankPoints,
                                         leaderboardState = leaderboardState
                                     )
                                     AppScreen.PROFILE -> ProfileScreen(
@@ -307,6 +367,12 @@ private fun AuthenticatedDropzoneApp(
                                         } else {
                                             LobbyScreen(
                                                 profile = profile,
+                                                selectedClothId = selectedClothId,
+                                                selectedBackpackId = selectedBackpackId,
+                                                rankPoints = rankPoints,
+                                                squadNames = squadNames,
+                                                squadChat = squadChat,
+                                                onSendSquadChat = { msg, q -> vm.sendLobbySquadMessage(msg, q) },
                                                 onDeploy = { vm.startMatchmaking() },
                                                 onOpenModeSelect = { vm.navigateTo(AppScreen.MODE_SELECT) },
                                                 onOpenLoadout = { vm.navigateTo(AppScreen.LOADOUT) },

@@ -138,33 +138,37 @@ fun ProfileScreen(
         }
 
         Spacer(Modifier.height(18.dp))
-        Text("SEASON 01 REWARDS TRACK", style = MaterialTheme.typography.labelMedium, color = TrophyGold)
+        Text("8-TIER RANK REWARDS TRACK", style = MaterialTheme.typography.labelMedium, color = TrophyGold)
         Spacer(Modifier.height(8.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            GameCatalog.seasonRewards.take(4).forEach { reward ->
-                val earned = profile.level >= reward.tier
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (earned) TrophyGold.copy(alpha = 0.16f) else ObsidianVoid,
-                    border = BorderStroke(1.dp, if (earned) TrophyGold else BorderHairline),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+        GameCatalog.seasonRewards.chunked(4).forEach { chunk ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                chunk.forEach { reward ->
+                    val earned = profile.level >= reward.tier
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (earned) TrophyGold.copy(alpha = 0.16f) else ObsidianVoid,
+                        border = BorderStroke(1.dp, if (earned) TrophyGold else BorderHairline),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Text("LV.${reward.tier}", style = MaterialTheme.typography.labelSmall, color = if (earned) TrophyGold else TextMuted)
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = reward.kind,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (earned) TextPrimary else TextMuted,
-                            maxLines = 1
-                        )
+                        Column(
+                            modifier = Modifier.padding(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text("LV.${reward.tier}", style = MaterialTheme.typography.labelSmall, color = if (earned) TrophyGold else TextMuted)
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = reward.kind,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (earned) TextPrimary else TextMuted,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
@@ -211,7 +215,7 @@ fun ProfileScreen(
         if (matches.isEmpty()) {
             TacticalCard(accentColor = BorderHairline, modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "No matches recorded yet. Tap Deploy Now in the Lobby to play your first match on Verdant Reach.",
+                    text = "No matches recorded yet. Tap START in the Lobby to drop into the 40-player India Map.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary,
                     modifier = Modifier.padding(14.dp)

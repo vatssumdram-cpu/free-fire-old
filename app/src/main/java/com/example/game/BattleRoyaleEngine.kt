@@ -2,6 +2,8 @@ package com.example.game
 
 import com.example.model.GameCatalog
 import com.example.model.GameMode
+import com.example.model.SquadChatMessage
+import com.example.model.WeaponCategory
 import com.example.model.WeaponSpec
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -12,20 +14,21 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
-const val WORLD_SIZE = 2000f
+const val WORLD_SIZE = 2600f
 
 enum class Stance(val label: String, val speedMult: Float, val spreadMult: Float, val radiusMult: Float) {
     STANDING("STAND", 1.0f, 1.0f, 1.0f),
-    SPRINTING("SPRINT", 1.38f, 1.55f, 1.05f),
+    SPRINTING("SPRINT", 1.38f, 1.50f, 1.05f),
     CROUCHING("CROUCH", 0.68f, 0.72f, 0.85f),
-    PRONE("PRONE", 0.40f, 0.45f, 0.72f)
+    PRONE("PRONE", 0.42f, 0.45f, 0.72f)
 }
 
 enum class LootKind(val shortLabel: String) {
     WEAPON("WPN"),
     ARMOR("ARM"),
     MEDKIT("MED"),
-    AMMO("AMO")
+    AMMO("AMO"),
+    BACKPACK("BAG")
 }
 
 data class LootItem(
@@ -35,7 +38,28 @@ data class LootItem(
     val y: Float,
     val weaponId: String? = null,
     val tier: Int = 1,
+    val houseId: Int? = null,
     val collected: Boolean = false
+)
+
+data class HouseStructure(
+    val id: Int,
+    val stateId: String,
+    val stateName: String,
+    val x: Float, // center X
+    val y: Float, // center Y
+    val width: Float = 112f,
+    val height: Float = 86f,
+    val roofHex: Long = 0xFF8B4513L,
+    val walls: List<ObstacleRect>
+)
+
+data class ObstacleRect(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val label: String
 )
 
 data class Combatant(
@@ -48,7 +72,7 @@ data class Combatant(
     var aimAngleRad: Float = 0f,
     var hp: Float = 100f,
     val maxHp: Float = 100f,
-    var armor: Float = 40f,
+    var armor: Float = 50f,
     val maxArmor: Float = 100f,
     var alive: Boolean = true,
     var downed: Boolean = false,
@@ -57,13 +81,14 @@ data class Combatant(
     var stance: Stance = Stance.STANDING,
     var jumpOffset: Float = 0f,
     var jumpVel: Float = 0f,
-    var primaryWeaponId: String = "m4_vector",
-    var secondaryWeaponId: String = "nova_12g",
+    var primaryWeaponId: String = "m4a1",
+    var secondaryWeaponId: String = "mp40",
     var activeSlot: Int = 0, // 0 primary, 1 secondary
     var primaryAmmoInMag: Int = 30,
-    var secondaryAmmoInMag: Int = 8,
-    var reserveAmmo: Int = 90,
+    var secondaryAmmoInMag: Int = 28,
+    var reserveAmmo: Int = 140,
     var medkits: Int = 2,
+    var backpackLevel: Int = 1,
     var reloadTimerSec: Float = 0f,
     var fireCooldownSec: Float = 0f,
     var healTimerSec: Float = 0f,
@@ -93,6 +118,16 @@ data class BulletTracer(
     val maxLifeSec: Float = 0.14f
 )
 
+data class BlastRing(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+    val maxRadius: Float,
+    var lifeSec: Float,
+    val maxLifeSec: Float = 0.45f,
+    val isShield: Boolean = false
+)
+
 data class FloatingText(
     val id: Int,
     val text: String,
@@ -112,14 +147,6 @@ data class KillFeedEntry(
     var lifeSec: Float = 5.5f
 )
 
-data class ObstacleRect(
-    val left: Float,
-    val top: Float,
-    val right: Float,
-    val bottom: Float,
-    val label: String
-)
-
 data class MatchSummary(
     val mode: GameMode,
     val placement: Int,
@@ -128,25 +155,29 @@ data class MatchSummary(
     val damageDealt: Int,
     val survivalSeconds: Int,
     val revives: Int,
-    val victory: Boolean
+    val victory: Boolean,
+    val rpDelta: Int = 0,
+    val stateVisited: String = "INDIA"
 )
 
 data class GameSnapshot(
     val phase: Int = 1,
     val zoneX: Float = WORLD_SIZE / 2f,
     val zoneY: Float = WORLD_SIZE / 2f,
-    val zoneRadius: Float = WORLD_SIZE * 0.56f,
-    val targetZoneX: Float = WORLD_SIZE / 2f,
-    val targetZoneY: Float = WORLD_SIZE / 2f,
-    val targetZoneRadius: Float = WORLD_SIZE * 0.34f,
+    val zoneRadius: Float = WORLD_SIZE * 0.50f,
+    val targetZoneX: Float = WORLD_SIZE * 0.46f,
+    val targetZoneY: Float = WORLD_SIZE * 0.50f,
+    val targetZoneRadius: Float = WORLD_SIZE * 0.30f,
     val zoneCountdownSec: Float = 24f,
     val zoneShrinking: Boolean = false,
-    val aliveCount: Int = 20,
-    val totalPlayers: Int = 20,
+    val aliveCount: Int = GameCatalog.TOTAL_PLAYERS,
+    val totalPlayers: Int = GameCatalog.TOTAL_PLAYERS,
     val elapsedSec: Float = 0f,
     val combatants: List<Combatant> = emptyList(),
     val loot: List<LootItem> = emptyList(),
+    val houses: List<HouseStructure> = emptyList(),
     val tracers: List<BulletTracer> = emptyList(),
+    val blasts: List<BlastRing> = emptyList(),
     val floatingTexts: List<FloatingText> = emptyList(),
     val killFeed: List<KillFeedEntry> = emptyList(),
     val obstacles: List<ObstacleRect> = emptyList(),
@@ -155,6 +186,7 @@ data class GameSnapshot(
     val hitmarkerTimer: Float = 0f,
     val damageFlashTimer: Float = 0f,
     val insideStorm: Boolean = false,
+    val insideHouseState: String? = null,
     val nearbyLootHint: String? = null,
     val nearbyReviveTarget: String? = null,
     val spectatingName: String? = null,
@@ -164,7 +196,8 @@ data class GameSnapshot(
     val playerKills: Int = 0,
     val playerDamage: Int = 0,
     val playerRevives: Int = 0,
-    val currentPoiName: String = "VERDANT REACH"
+    val currentStateName: String = "MADHYA PRADESH",
+    val squadMessages: List<SquadChatMessage> = emptyList()
 )
 
 class BattleRoyaleEngine(
@@ -172,6 +205,7 @@ class BattleRoyaleEngine(
     private val playerName: String,
     private val primaryWeaponId: String,
     private val secondaryWeaponId: String,
+    private val equippedBackpackId: String,
     private val sensitivityPct: Int,
     private val onShotFired: (String) -> Unit,
     private val onHitConfirmed: () -> Unit,
@@ -181,40 +215,29 @@ class BattleRoyaleEngine(
 ) {
     private val rng = Random(System.currentTimeMillis())
     private var nextTracerId = 1
+    private var nextBlastId = 1
     private var nextTextId = 1
     private var nextFeedId = 1
+    private var nextMsgId = 1
 
-    private val obstacles = listOf(
-        // Military compound walls/hangars (matches top-left of img_island_map)
-        ObstacleRect(320f, 340f, 410f, 430f, "Hangar"),
-        ObstacleRect(550f, 520f, 650f, 595f, "Barracks"),
-        // Ironbridge City blocks (matches lower-center of img_island_map)
-        ObstacleRect(840f, 1140f, 920f, 1220f, "Tower"),
-        ObstacleRect(940f, 1260f, 1020f, 1340f, "Plaza"),
-        ObstacleRect(1080f, 1160f, 1165f, 1245f, "Bank"),
-        ObstacleRect(1100f, 1310f, 1190f, 1385f, "Depot"),
-        // Harbor Industrial crates (matches right side of img_island_map)
-        ObstacleRect(1480f, 1020f, 1580f, 1105f, "Crane"),
-        ObstacleRect(1560f, 1180f, 1665f, 1245f, "Containers"),
-        // Coastal Village cottages
-        ObstacleRect(320f, 1140f, 390f, 1210f, "Cottage"),
-        ObstacleRect(430f, 1240f, 495f, 1300f, "Pier Shed")
-    )
-
+    private val houses = mutableListOf<HouseStructure>()
+    private val obstacles = mutableListOf<ObstacleRect>()
     private val combatants = mutableListOf<Combatant>()
     private val loot = mutableListOf<LootItem>()
     private val tracers = mutableListOf<BulletTracer>()
+    private val blasts = mutableListOf<BlastRing>()
     private val floatingTexts = mutableListOf<FloatingText>()
     private val killFeed = mutableListOf<KillFeedEntry>()
+    private val squadMessages = mutableListOf<SquadChatMessage>()
 
     private var phase = 1
-    private var zoneX = WORLD_SIZE / 2f
-    private var zoneY = WORLD_SIZE / 2f
-    private var zoneRadius = WORLD_SIZE * 0.56f
-    private var targetZoneX = WORLD_SIZE * (0.42f + rng.nextFloat() * 0.16f)
-    private var targetZoneY = WORLD_SIZE * (0.42f + rng.nextFloat() * 0.16f)
-    private var targetZoneRadius = WORLD_SIZE * 0.32f
-    private var zoneCountdownSec = 18f
+    private var zoneX = WORLD_SIZE * 0.48f
+    private var zoneY = WORLD_SIZE * 0.50f
+    private var zoneRadius = WORLD_SIZE * 0.48f
+    private var targetZoneX = WORLD_SIZE * (0.38f + rng.nextFloat() * 0.22f)
+    private var targetZoneY = WORLD_SIZE * (0.40f + rng.nextFloat() * 0.22f)
+    private var targetZoneRadius = WORLD_SIZE * 0.28f
+    private var zoneCountdownSec = 22f
     private var zoneShrinking = false
     private var elapsedSec = 0f
 
@@ -225,31 +248,78 @@ class BattleRoyaleEngine(
     private var summary: MatchSummary? = null
     private var spectateTargetId: Int? = null
     private var playerPlacement: Int? = null
+    private var lastStateName = "MADHYA PRADESH"
 
-    private val botNames = listOf(
-        "Spectre", "Kestrel", "Ghost", "Nomad", "Viper", "Sable", "Raven",
-        "Atlas", "Drift", "Echo", "Flint", "Cipher", "Apex", "Zero",
-        "Rogue", "Talon", "Wraith", "Bison", "Cobalt", "Pulse"
-    )
+    private val roofColors = listOf(0xFF9A3412L, 0xFF7C2D12L, 0xFF92400EL, 0xFF3F6212L, 0xFF1E3A8AL, 0xFF831843L)
 
     init {
+        buildHousesAcrossAllStates()
         spawnCombatants()
-        spawnLoot()
+        spawnHouseAndStateLoot()
+        if (mode.teamSize > 1) {
+            squadMessages.add(
+                SquadChatMessage(
+                    id = "sq_${nextMsgId++}",
+                    sender = combatants.firstOrNull { it.teamId == 0 && !it.isPlayer }?.name ?: "ARJUN",
+                    text = "India Map live! Enter houses to loot weapons!",
+                    isMine = false,
+                    isQuickRadio = true
+                )
+            )
+        }
+    }
+
+    private fun buildHousesAcrossAllStates() {
+        var hid = 1
+        GameCatalog.indiaStates.forEach { state ->
+            val sx = state.xNorm * WORLD_SIZE
+            val sy = state.yNorm * WORLD_SIZE
+            val count = state.houseCount
+            for (hIdx in 0 until count) {
+                val offsetX = if (count == 2) (if (hIdx == 0) -66f else 66f) else 0f
+                val offsetY = if (count == 2) (if (hIdx == 0) -24f else 28f) else 0f
+                val hx = (sx + offsetX).coerceIn(220f, WORLD_SIZE - 220f)
+                val hy = (sy + offsetY).coerceIn(220f, WORLD_SIZE - 220f)
+                val w = 104f
+                val h = 78f
+                val t = 9f
+                val doorHalf = 22f // Wide open doorway on bottom wall so player can walk inside!
+                val left = hx - w / 2f
+                val right = hx + w / 2f
+                val top = hy - h / 2f
+                val bottom = hy + h / 2f
+
+                val walls = listOf(
+                    ObstacleRect(left, top, right, top + t, "${state.shortName}-N"),
+                    ObstacleRect(left, top, left + t, bottom, "${state.shortName}-W"),
+                    ObstacleRect(right - t, top, right, bottom, "${state.shortName}-E"),
+                    ObstacleRect(left, bottom - t, hx - doorHalf, bottom, "${state.shortName}-SW"),
+                    ObstacleRect(hx + doorHalf, bottom - t, right, bottom, "${state.shortName}-SE")
+                )
+                val roof = roofColors[(hid + hIdx) % roofColors.size]
+                houses.add(HouseStructure(hid++, state.id, state.name, hx, hy, w, h, roof, walls))
+                obstacles.addAll(walls)
+            }
+        }
     }
 
     private fun spawnCombatants() {
-        val total = 20
+        val total = GameCatalog.TOTAL_PLAYERS // 40 players!
         val teamSize = mode.teamSize
         val playerTeam = 0
 
-        // Player drops near Ironbridge outskirts for immediate action & loot
+        val backpack = GameCatalog.backpackById(equippedBackpackId)
         val pWeapon = GameCatalog.weaponById(primaryWeaponId)
         val sWeapon = GameCatalog.weaponById(secondaryWeaponId)
-        val playerSpawn = findSafePoint(880f, 1040f, 120f)
+
+        // Player spawns right outside a house in Madhya Pradesh (heart of India!)
+        val centerHouse = houses.firstOrNull { it.stateId == "mp" } ?: houses.first()
+        val playerSpawn = findSafePoint(centerHouse.x, centerHouse.y + 82f, 24f)
+
         combatants.add(
             Combatant(
                 id = 0,
-                name = playerName.ifBlank { "Operator" },
+                name = playerName.ifBlank { "Survivor" },
                 teamId = playerTeam,
                 isPlayer = true,
                 x = playerSpawn.first,
@@ -258,33 +328,37 @@ class BattleRoyaleEngine(
                 secondaryWeaponId = sWeapon.id,
                 primaryAmmoInMag = pWeapon.magazineSize,
                 secondaryAmmoInMag = sWeapon.magazineSize,
-                reserveAmmo = 120,
+                reserveAmmo = 120 + backpack.extraAmmo,
                 armor = 50f,
-                medkits = 2
+                medkits = 2 + backpack.extraMedkits,
+                backpackLevel = backpack.levelTag.lastOrNull()?.digitToIntOrNull() ?: 1
             )
         )
 
         val weaponPool = GameCatalog.weapons
+        val names = GameCatalog.indiaBotNames
         for (i in 1 until total) {
             val team = i / teamSize
             val isAlly = team == playerTeam
             val baseX: Float
             val baseY: Float
             if (isAlly) {
-                baseX = playerSpawn.first + (rng.nextFloat() - 0.5f) * 140f
-                baseY = playerSpawn.second + (rng.nextFloat() - 0.5f) * 140f
+                val angle = (i * 2.1f)
+                baseX = playerSpawn.first + cos(angle) * 74f
+                baseY = playerSpawn.second + sin(angle) * 58f
             } else {
-                val poi = GameCatalog.islandPois[rng.nextInt(GameCatalog.islandPois.size)]
-                baseX = poi.xNorm * WORLD_SIZE + (rng.nextFloat() - 0.5f) * 280f
-                baseY = poi.yNorm * WORLD_SIZE + (rng.nextFloat() - 0.5f) * 280f
+                val st = GameCatalog.indiaStates[i % GameCatalog.indiaStates.size]
+                baseX = st.xNorm * WORLD_SIZE + (rng.nextFloat() - 0.5f) * 140f
+                baseY = st.yNorm * WORLD_SIZE + (rng.nextFloat() - 0.5f) * 140f
             }
-            val pos = findSafePoint(baseX, baseY, 60f)
+            val pos = findSafePoint(baseX, baseY, 55f)
             val wp = weaponPool[rng.nextInt(weaponPool.size)]
             val sp = weaponPool[rng.nextInt(weaponPool.size)]
+            val rawName = names[i % names.size]
             combatants.add(
                 Combatant(
                     id = i,
-                    name = if (isAlly) "ALLY-${botNames[i % botNames.size].uppercase()}" else botNames[i % botNames.size].uppercase(),
+                    name = if (isAlly) "SQUAD-$rawName" else rawName,
                     teamId = team,
                     isPlayer = false,
                     x = pos.first,
@@ -293,48 +367,76 @@ class BattleRoyaleEngine(
                     secondaryWeaponId = sp.id,
                     primaryAmmoInMag = wp.magazineSize,
                     secondaryAmmoInMag = sp.magazineSize,
-                    reserveAmmo = 150,
-                    armor = if (isAlly) 50f else (20f + rng.nextInt(3) * 20f),
-                    aiTargetX = WORLD_SIZE / 2f + (rng.nextFloat() - 0.5f) * 600f,
-                    aiTargetY = WORLD_SIZE / 2f + (rng.nextFloat() - 0.5f) * 600f
+                    reserveAmmo = 160,
+                    armor = if (isAlly) 60f else (20f + rng.nextInt(3) * 20f),
+                    aiTargetX = WORLD_SIZE * 0.46f + (rng.nextFloat() - 0.5f) * 700f,
+                    aiTargetY = WORLD_SIZE * 0.50f + (rng.nextFloat() - 0.5f) * 700f
                 )
             )
         }
     }
 
-    private fun spawnLoot() {
+    private fun spawnHouseAndStateLoot() {
         var id = 1
-        // Guarantee a couple pickups right near the player
-        val player = combatants.first()
-        loot.add(LootItem(id++, LootKind.ARMOR, player.x + 70f, player.y - 45f, tier = 2))
-        loot.add(LootItem(id++, LootKind.MEDKIT, player.x - 65f, player.y + 40f, tier = 1))
-        loot.add(LootItem(id++, LootKind.AMMO, player.x + 40f, player.y + 75f, tier = 1))
+        val allWeapons = GameCatalog.weapons
 
-        GameCatalog.islandPois.forEach { poi ->
-            val count = if (poi.lootTier == "HIGH") 7 else 4
-            repeat(count) {
-                val lx = (poi.xNorm * WORLD_SIZE + (rng.nextFloat() - 0.5f) * 260f).coerceIn(220f, WORLD_SIZE - 220f)
-                val ly = (poi.yNorm * WORLD_SIZE + (rng.nextFloat() - 0.5f) * 260f).coerceIn(220f, WORLD_SIZE - 220f)
-                val roll = rng.nextInt(100)
-                val kind = when {
-                    roll < 30 -> LootKind.WEAPON
-                    roll < 55 -> LootKind.ARMOR
-                    roll < 78 -> LootKind.AMMO
-                    else -> LootKind.MEDKIT
-                }
-                val wpId = if (kind == LootKind.WEAPON) GameCatalog.weapons[rng.nextInt(GameCatalog.weapons.size)].id else null
-                loot.add(LootItem(id++, kind, lx, ly, weaponId = wpId, tier = if (poi.lootTier == "HIGH") 3 else 2))
+        // GUARANTEED weapon + survival item INSIDE EVERY HOUSE across all 28 Indian states!
+        houses.forEachIndexed { idx, house ->
+            val weapon1 = allWeapons[idx % allWeapons.size]
+            val weapon2 = allWeapons[(idx * 5 + 3) % allWeapons.size]
+            loot.add(
+                LootItem(
+                    id = id++,
+                    kind = LootKind.WEAPON,
+                    x = house.x - 24f,
+                    y = house.y - 10f,
+                    weaponId = weapon1.id,
+                    tier = 3,
+                    houseId = house.id
+                )
+            )
+            loot.add(
+                LootItem(
+                    id = id++,
+                    kind = LootKind.WEAPON,
+                    x = house.x + 24f,
+                    y = house.y - 10f,
+                    weaponId = weapon2.id,
+                    tier = 2,
+                    houseId = house.id
+                )
+            )
+            val bonusKind = when (idx % 4) {
+                0 -> LootKind.ARMOR
+                1 -> LootKind.MEDKIT
+                2 -> LootKind.AMMO
+                else -> LootKind.BACKPACK
             }
+            loot.add(
+                LootItem(
+                    id = id++,
+                    kind = bonusKind,
+                    x = house.x,
+                    y = house.y + 16f,
+                    tier = if (bonusKind == LootKind.BACKPACK) 3 else 2,
+                    houseId = house.id
+                )
+            )
         }
+
+        // Extra outdoor loot near player spawn
+        val p = combatants.first()
+        loot.add(LootItem(id++, LootKind.MEDKIT, p.x - 42f, p.y + 10f, tier = 1))
+        loot.add(LootItem(id++, LootKind.AMMO, p.x + 42f, p.y + 10f, tier = 1))
     }
 
     private fun findSafePoint(cx: Float, cy: Float, jitter: Float): Pair<Float, Float> {
-        repeat(12) {
-            val px = (cx + (rng.nextFloat() - 0.5f) * jitter * 2f).coerceIn(240f, WORLD_SIZE - 240f)
-            val py = (cy + (rng.nextFloat() - 0.5f) * jitter * 2f).coerceIn(240f, WORLD_SIZE - 240f)
-            if (!hitsObstacle(px, py, 20f)) return px to py
+        repeat(14) {
+            val px = (cx + (rng.nextFloat() - 0.5f) * jitter * 2f).coerceIn(220f, WORLD_SIZE - 220f)
+            val py = (cy + (rng.nextFloat() - 0.5f) * jitter * 2f).coerceIn(220f, WORLD_SIZE - 220f)
+            if (!hitsObstacle(px, py, 18f)) return px to py
         }
-        return cx.coerceIn(240f, WORLD_SIZE - 240f) to cy.coerceIn(240f, WORLD_SIZE - 240f)
+        return cx.coerceIn(220f, WORLD_SIZE - 220f) to cy.coerceIn(220f, WORLD_SIZE - 220f)
     }
 
     private fun hitsObstacle(x: Float, y: Float, radius: Float): Boolean {
@@ -374,14 +476,19 @@ class BattleRoyaleEngine(
 
         val nearbyLoot = if (player.alive) findNearbyLoot(player) else null
         val nearbyRevive = if (player.alive && mode.reviveEnabled) findDownedAlly(player) else null
+        val insideHouse = houses.firstOrNull { h ->
+            player.x in (h.x - h.width / 2f)..(h.x + h.width / 2f) &&
+                player.y in (h.y - h.height / 2f)..(h.y + h.height / 2f)
+        }?.stateName
 
         val distFromZone = hypot(player.x - zoneX, player.y - zoneY)
         val insideStorm = distFromZone > zoneRadius
-        val aliveTeamsOrPlayers = combatants.count { it.alive }
+        val aliveCount = combatants.count { it.alive }
 
-        val poi = GameCatalog.islandPois.minByOrNull {
+        val stateName = GameCatalog.indiaStates.minByOrNull {
             hypot(player.x - it.xNorm * WORLD_SIZE, player.y - it.yNorm * WORLD_SIZE)
-        }?.name ?: "VERDANT REACH"
+        }?.name?.uppercase() ?: "INDIA"
+        lastStateName = stateName
 
         return GameSnapshot(
             phase = phase,
@@ -393,12 +500,14 @@ class BattleRoyaleEngine(
             targetZoneRadius = targetZoneRadius,
             zoneCountdownSec = zoneCountdownSec,
             zoneShrinking = zoneShrinking,
-            aliveCount = aliveTeamsOrPlayers,
+            aliveCount = aliveCount,
             totalPlayers = combatants.size,
             elapsedSec = elapsedSec,
             combatants = combatants.map { it.copy() },
             loot = loot.filter { !it.collected }.toList(),
+            houses = houses,
             tracers = tracers.toList(),
+            blasts = blasts.toList(),
             floatingTexts = floatingTexts.toList(),
             killFeed = killFeed.toList(),
             obstacles = obstacles,
@@ -407,12 +516,14 @@ class BattleRoyaleEngine(
             hitmarkerTimer = hitmarkerTimer,
             damageFlashTimer = damageFlashTimer,
             insideStorm = insideStorm && player.alive,
+            insideHouseState = insideHouse,
             nearbyLootHint = nearbyLoot?.let { item ->
                 when (item.kind) {
-                    LootKind.WEAPON -> "PICK UP ${GameCatalog.weaponById(item.weaponId ?: "m4_vector").name}"
+                    LootKind.WEAPON -> "EQUIP ${GameCatalog.weaponById(item.weaponId ?: "m4a1").name}"
                     LootKind.ARMOR -> "ARMOR LV.${item.tier}"
-                    LootKind.MEDKIT -> "MEDKIT +50 HP"
+                    LootKind.MEDKIT -> "MEDKIT +55 HP"
                     LootKind.AMMO -> "AMMO +45"
+                    LootKind.BACKPACK -> "BAG LV.${item.tier} +AMMO"
                 }
             },
             nearbyReviveTarget = nearbyRevive?.name,
@@ -423,8 +534,48 @@ class BattleRoyaleEngine(
             playerKills = player.kills,
             playerDamage = player.damageDealt,
             playerRevives = playerRevives,
-            currentPoiName = poi
+            currentStateName = stateName,
+            squadMessages = squadMessages.takeLast(8)
         )
+    }
+
+    fun sendSquadMessage(rawText: String, isQuickRadio: Boolean = false) {
+        val text = rawText.trim().take(80)
+        if (text.isEmpty()) return
+        val player = combatants.first()
+        squadMessages.add(
+            SquadChatMessage(
+                id = "sq_${nextMsgId++}",
+                sender = player.name.uppercase(),
+                text = text,
+                isMine = true,
+                isQuickRadio = isQuickRadio
+            )
+        )
+        if (squadMessages.size > 20) squadMessages.removeAt(0)
+
+        // Alive squadmate gives contextual radio confirmation
+        val ally = combatants.firstOrNull { !it.isPlayer && it.alive && it.teamId == player.teamId }
+        if (ally != null) {
+            val reply = when {
+                text.contains("medkit", ignoreCase = true) -> "On my way with medkit!"
+                text.contains("house", ignoreCase = true) -> "Copy! Checking house near $lastStateName."
+                text.contains("enemy", ignoreCase = true) -> "I see them! Providing cover fire."
+                text.contains("zone", ignoreCase = true) -> "Rotating into safe zone now!"
+                text.contains("weapon", ignoreCase = true) -> "Heading there to loot!"
+                else -> "Copy that! Moving with you."
+            }
+            squadMessages.add(
+                SquadChatMessage(
+                    id = "sq_${nextMsgId++}",
+                    sender = ally.name.removePrefix("SQUAD-"),
+                    text = reply,
+                    isMine = false,
+                    isQuickRadio = true
+                )
+            )
+            if (squadMessages.size > 20) squadMessages.removeAt(0)
+        }
     }
 
     private fun updateSafeZone(dt: Float) {
@@ -432,7 +583,7 @@ class BattleRoyaleEngine(
             zoneCountdownSec -= dt
             if (zoneCountdownSec <= 0f) {
                 zoneShrinking = true
-                zoneCountdownSec = 18f
+                zoneCountdownSec = 20f
                 onZoneAlert()
             }
         } else {
@@ -448,15 +599,14 @@ class BattleRoyaleEngine(
                 zoneShrinking = false
                 phase = (phase + 1).coerceAtMost(5)
                 zoneCountdownSec = 16f
-                targetZoneRadius = max(55f, zoneRadius * 0.56f)
+                targetZoneRadius = max(70f, zoneRadius * 0.56f)
                 val shift = zoneRadius * 0.25f
-                targetZoneX = (zoneX + (rng.nextFloat() - 0.5f) * shift).coerceIn(300f, WORLD_SIZE - 300f)
-                targetZoneY = (zoneY + (rng.nextFloat() - 0.5f) * shift).coerceIn(300f, WORLD_SIZE - 300f)
+                targetZoneX = (zoneX + (rng.nextFloat() - 0.5f) * shift).coerceIn(380f, WORLD_SIZE - 380f)
+                targetZoneY = (zoneY + (rng.nextFloat() - 0.5f) * shift).coerceIn(380f, WORLD_SIZE - 380f)
             }
         }
 
-        // Apply storm damage outside zone
-        val stormDps = 2.8f + phase * 1.9f
+        val stormDps = 2.6f + phase * 1.8f
         combatants.forEach { c ->
             if (!c.alive) return@forEach
             val d = hypot(c.x - zoneX, c.y - zoneY)
@@ -487,7 +637,7 @@ class BattleRoyaleEngine(
         val magMove = hypot(moveX, moveY).coerceAtMost(1f)
         if (magMove > 0.08f) {
             val sensScale = (0.85f + (sensitivityPct / 100f) * 0.2f).coerceIn(0.85f, 1.2f)
-            val speed = 175f * player.stance.speedMult * sensScale
+            val speed = 185f * player.stance.speedMult * sensScale
             moveWithCollision(player, (moveX / max(magMove, 1f)) * speed * dt, (moveY / max(magMove, 1f)) * speed * dt)
             if (hypot(aimX, aimY) < 0.15f) {
                 player.aimAngleRad = atan2(moveY, moveX)
@@ -508,7 +658,7 @@ class BattleRoyaleEngine(
             }
         }
 
-        // Auto-pickup ammo/armor if walking directly over them
+        // Auto-pickup ammo, armor, medkits, and backpacks when walking over them
         loot.filter { !it.collected }.forEach { item ->
             if (hypot(player.x - item.x, player.y - item.y) < 30f && item.kind != LootKind.WEAPON) {
                 applyLoot(player, item)
@@ -522,6 +672,7 @@ class BattleRoyaleEngine(
 
     private fun updateBots(dt: Float) {
         val aliveList = combatants.filter { it.alive }
+        val player = combatants.first()
         combatants.forEach { bot ->
             if (bot.isPlayer || !bot.alive) return@forEach
             tickTimers(bot, dt)
@@ -540,28 +691,24 @@ class BattleRoyaleEngine(
                 bot.aiTargetX = targetZoneX + (rng.nextFloat() - 0.5f) * (targetZoneRadius * 0.6f)
                 bot.aiTargetY = targetZoneY + (rng.nextFloat() - 0.5f) * (targetZoneRadius * 0.6f)
             } else if (bot.aiDecisionTimer <= 0f) {
-                bot.aiDecisionTimer = 1.8f + rng.nextFloat() * 2.2f
+                bot.aiDecisionTimer = 2.0f + rng.nextFloat() * 2.2f
                 val angle = rng.nextFloat() * (2f * PI.toFloat())
-                val r = rng.nextFloat() * min(zoneRadius * 0.72f, 450f)
+                val r = rng.nextFloat() * min(zoneRadius * 0.72f, 520f)
                 bot.aiTargetX = (zoneX + cos(angle) * r).coerceIn(220f, WORLD_SIZE - 220f)
                 bot.aiTargetY = (zoneY + sin(angle) * r).coerceIn(220f, WORLD_SIZE - 220f)
             }
 
-            // Nearest enemy
             val enemy = aliveList
                 .filter { it.teamId != bot.teamId && !it.downed }
                 .minByOrNull { hypot(it.x - bot.x, it.y - bot.y) }
             val enemyDist = enemy?.let { hypot(it.x - bot.x, it.y - bot.y) } ?: Float.MAX_VALUE
 
-            // Move toward ally if player/ally is close (Duo/Squad cohesion)
-            val player = combatants.first()
             val moveTx: Float
             val moveTy: Float
-            if (bot.teamId == player.teamId && player.alive && hypot(player.x - bot.x, player.y - bot.y) > 150f && enemyDist > 340f) {
-                moveTx = player.x + 55f
-                moveTy = player.y - 35f
-            } else if (enemy != null && enemyDist in 140f..360f && distZone <= zoneRadius * 0.85f) {
-                // Strafe slightly in combat
+            if (bot.teamId == player.teamId && player.alive && hypot(player.x - bot.x, player.y - bot.y) > 130f && enemyDist > 320f) {
+                moveTx = player.x + (bot.id % 3 - 1) * 48f
+                moveTy = player.y - 32f
+            } else if (enemy != null && enemyDist in 130f..360f && distZone <= zoneRadius * 0.85f) {
                 moveTx = bot.x + (rng.nextFloat() - 0.5f) * 80f
                 moveTy = bot.y + (rng.nextFloat() - 0.5f) * 80f
             } else {
@@ -573,16 +720,16 @@ class BattleRoyaleEngine(
             val dy = moveTy - bot.y
             val dist = hypot(dx, dy)
             if (dist > 14f) {
-                val spd = 115f
+                val spd = 112f
                 moveWithCollision(bot, (dx / dist) * spd * dt, (dy / dist) * spd * dt)
             }
 
             if (enemy != null && enemyDist < min(bot.currentWeapon().rangeWorld * 0.85f, 380f)) {
                 val angleToEnemy = atan2(enemy.y - bot.y, enemy.x - bot.x)
-                bot.aimAngleRad = angleToEnemy + (rng.nextFloat() - 0.5f) * 0.24f
+                bot.aimAngleRad = angleToEnemy + (rng.nextFloat() - 0.5f) * 0.25f
                 if (bot.currentAmmo() <= 0 && bot.reloadTimerSec <= 0f) {
                     startReload(bot)
-                } else if (rng.nextFloat() < 0.085f) {
+                } else if (rng.nextFloat() < 0.075f) {
                     tryFire(bot)
                 }
             } else if (dist > 14f) {
@@ -615,7 +762,7 @@ class BattleRoyaleEngine(
     }
 
     private fun moveWithCollision(c: Combatant, dx: Float, dy: Float) {
-        val radius = 16f * c.stance.radiusMult
+        val radius = 14f * c.stance.radiusMult
         val nx = (c.x + dx).coerceIn(190f, WORLD_SIZE - 190f)
         if (!hitsObstacle(nx, c.y, radius) || c.jumpOffset > 10f) c.x = nx
         val ny = (c.y + dy).coerceIn(190f, WORLD_SIZE - 190f)
@@ -631,6 +778,31 @@ class BattleRoyaleEngine(
         }
         shooter.setCurrentAmmo(shooter.currentAmmo() - 1)
         shooter.fireCooldownSec = weapon.fireRateMs / 1000f
+
+        // Special handling for Throwables (Frag Grenade & Gloo Shield)
+        if (weapon.category == WeaponCategory.THROWABLE) {
+            if (weapon.id == "gloo_wall") {
+                shooter.armor = min(shooter.maxArmor, shooter.armor + 40f)
+                blasts.add(BlastRing(nextBlastId++, shooter.x, shooter.y, 70f, 0.45f, 0.45f, isShield = true))
+                if (shooter.isPlayer) {
+                    floatingTexts.add(FloatingText(nextTextId++, "GLOO +40 ARMOR", shooter.x, shooter.y - 24f, false, true))
+                    onLootPicked()
+                }
+            } else {
+                val tx = shooter.x + cos(shooter.aimAngleRad) * 180f
+                val ty = shooter.y + sin(shooter.aimAngleRad) * 180f
+                blasts.add(BlastRing(nextBlastId++, tx, ty, 125f, 0.48f, 0.48f, isShield = false))
+                if (shooter.isPlayer) onShotFired(weapon.category.name)
+                combatants.filter { it.alive && it.teamId != shooter.teamId }.forEach { victim ->
+                    if (hypot(victim.x - tx, victim.y - ty) <= 125f) {
+                        applyDamage(shooter, victim, weapon.damage.toFloat(), weapon.name)
+                    }
+                }
+            }
+            if (shooter.currentAmmo() == 0 && shooter.reserveAmmo > 0) startReload(shooter)
+            return
+        }
+
         if (shooter.isPlayer) onShotFired(weapon.category.name)
 
         repeat(weapon.pellets) {
@@ -638,18 +810,17 @@ class BattleRoyaleEngine(
             val angle = shooter.aimAngleRad + (rng.nextFloat() - 0.5f) * spreadRad * 2f
             val dirX = cos(angle)
             val dirY = sin(angle)
-            val startX = shooter.x + dirX * 18f
-            val startY = shooter.y + dirY * 18f
+            val startX = shooter.x + dirX * 16f
+            val startY = shooter.y + dirY * 16f
             var hitX = startX + dirX * weapon.rangeWorld
             var hitY = startY + dirY * weapon.rangeWorld
 
-            // Check closest ray intersection against enemies or obstacles
             val step = 12f
             var dist = step
             while (dist <= weapon.rangeWorld) {
                 val px = startX + dirX * dist
                 val py = startY + dirY * dist
-                if (hitsObstacle(px, py, 2f)) {
+                if (weapon.category != WeaponCategory.MELEE && hitsObstacle(px, py, 2f)) {
                     hitX = px
                     hitY = py
                     break
@@ -660,7 +831,7 @@ class BattleRoyaleEngine(
                 if (victim != null) {
                     hitX = px
                     hitY = py
-                    val dmgMult = if (shooter.isPlayer) 1.0f else 0.42f // fair mobile pacing
+                    val dmgMult = if (shooter.isPlayer) 1.0f else 0.36f
                     val falloff = (1f - (dist / weapon.rangeWorld) * 0.25f).coerceIn(0.65f, 1f)
                     val totalDmg = (weapon.damage * dmgMult * falloff).coerceAtLeast(4f)
                     applyDamage(shooter, victim, totalDmg, weapon.name)
@@ -749,8 +920,8 @@ class BattleRoyaleEngine(
         loot[idx] = item.copy(collected = true)
         when (item.kind) {
             LootKind.ARMOR -> {
-                c.armor = min(c.maxArmor, c.armor + item.tier * 25f)
-                if (c.isPlayer) floatingTexts.add(FloatingText(nextTextId++, "+ARMOR", c.x, c.y - 24f, false, true))
+                c.armor = min(c.maxArmor, c.armor + item.tier * 28f)
+                if (c.isPlayer) floatingTexts.add(FloatingText(nextTextId++, "+ARMOR LV.${item.tier}", c.x, c.y - 24f, false, true))
             }
             LootKind.MEDKIT -> {
                 c.medkits += 1
@@ -759,6 +930,12 @@ class BattleRoyaleEngine(
             LootKind.AMMO -> {
                 c.reserveAmmo += 45
                 if (c.isPlayer) floatingTexts.add(FloatingText(nextTextId++, "+45 AMMO", c.x, c.y - 24f, false, true))
+            }
+            LootKind.BACKPACK -> {
+                c.backpackLevel = max(c.backpackLevel, item.tier)
+                c.reserveAmmo += 60
+                c.medkits += 1
+                if (c.isPlayer) floatingTexts.add(FloatingText(nextTextId++, "BAG LV.${item.tier}!", c.x, c.y - 24f, true, true))
             }
             LootKind.WEAPON -> {
                 val wp = GameCatalog.weaponById(item.weaponId ?: return)
@@ -769,8 +946,8 @@ class BattleRoyaleEngine(
                     c.secondaryWeaponId = wp.id
                     c.secondaryAmmoInMag = wp.magazineSize
                 }
-                c.reserveAmmo += wp.magazineSize
-                if (c.isPlayer) floatingTexts.add(FloatingText(nextTextId++, wp.name, c.x, c.y - 24f, true, false))
+                c.reserveAmmo += wp.magazineSize * 2
+                if (c.isPlayer) floatingTexts.add(FloatingText(nextTextId++, "EQUIP ${wp.name}", c.x, c.y - 24f, true, false))
             }
         }
         if (c.isPlayer) onLootPicked()
@@ -785,6 +962,12 @@ class BattleRoyaleEngine(
             val t = tIter.next()
             t.lifeSec -= dt
             if (t.lifeSec <= 0f) tIter.remove()
+        }
+        val bIter = blasts.iterator()
+        while (bIter.hasNext()) {
+            val b = bIter.next()
+            b.lifeSec -= dt
+            if (b.lifeSec <= 0f) bIter.remove()
         }
         val fIter = floatingTexts.iterator()
         while (fIter.hasNext()) {
@@ -804,10 +987,8 @@ class BattleRoyaleEngine(
     private fun checkMatchOutcome() {
         val aliveTeams = combatants.filter { it.alive }.map { it.teamId }.toSet()
         val player = combatants.first()
-        if (aliveTeams.size <= 1 || (!player.alive && mode == GameMode.SOLO && spectateTargetId == null)) {
-            if (aliveTeams.size <= 1) {
-                finishMatch(victory = player.teamId in aliveTeams && player.alive)
-            }
+        if (aliveTeams.size <= 1) {
+            finishMatch(victory = player.teamId in aliveTeams && player.alive)
         }
     }
 
@@ -820,6 +1001,16 @@ class BattleRoyaleEngine(
             playerPlacement != null -> playerPlacement!!
             else -> combatants.count { it.alive }.coerceAtLeast(1)
         }
+        val baseRp = when {
+            placement == 1 -> 120
+            placement <= 5 -> 75
+            placement <= 10 -> 45
+            placement <= 20 -> 25
+            else -> 12
+        }
+        val modeMult = if (mode.isRanked) 2 else 1
+        val rpDelta = (baseRp + player.kills * 18 + playerRevives * 15) * modeMult
+
         summary = MatchSummary(
             mode = mode,
             placement = placement,
@@ -828,7 +1019,9 @@ class BattleRoyaleEngine(
             damageDealt = player.damageDealt,
             survivalSeconds = elapsedSec.toInt(),
             revives = playerRevives,
-            victory = placement == 1
+            victory = placement == 1,
+            rpDelta = rpDelta,
+            stateVisited = lastStateName
         )
     }
 
@@ -873,7 +1066,7 @@ class BattleRoyaleEngine(
     fun triggerHeal() {
         val player = combatants.first()
         if (!player.alive || player.downed || player.medkits <= 0 || player.hp >= player.maxHp || player.healTimerSec > 0f) return
-        player.healTimerSec = 1.6f
+        player.healTimerSec = 1.5f
     }
 
     private fun findNearbyLoot(player: Combatant): LootItem? =

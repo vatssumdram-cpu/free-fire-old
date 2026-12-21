@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.TacticalSoundEngine
 import com.example.data.DropzoneRepository
+import com.example.data.LocalOfflineStore
 import com.example.game.BattleRoyaleEngine
 import com.example.game.MatchSummary
 import com.example.model.AchievementRecord
@@ -13,6 +14,8 @@ import com.example.model.GraphicsProfile
 import com.example.model.LeaderboardEntry
 import com.example.model.MatchRecord
 import com.example.model.PlayerProfile
+import com.example.model.RankProgress
+import com.example.model.SquadChatMessage
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -22,7 +25,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -35,9 +37,9 @@ sealed interface UiState<out T> {
 
 enum class AppScreen(val isTopLevelTab: Boolean) {
     LOBBY(true),
-    LOADOUT(true),
+    LOADOUT(true),      // Vault (Clothes, Backpacks, All Weapons)
     OPERATORS(true),
-    LEADERBOARDS(true),
+    LEADERBOARDS(true), // 8-Tier Rank Ladder + Cloud Leaderboard
     PROFILE(true),
     MODE_SELECT(false),
     SETTINGS(false),
@@ -49,21 +51,25 @@ enum class AppScreen(val isTopLevelTab: Boolean) {
 data class MatchmakingState(
     val active: Boolean = false,
     val foundPlayers: Int = 1,
-    val totalPlayers: Int = 20,
+    val totalPlayers: Int = GameCatalog.TOTAL_PLAYERS,
     val secondsRemaining: Int = 4,
-    val pingMs: Int = 28,
-    val region: String = "AUTO-EDGE"
+    val pingMs: Int = 24,
+    val region: String = "INDIA-MUM"
 )
 
 data class LastResultsState(
     val summary: MatchSummary,
     val newlyUnlockedAchievements: List<String> = emptyList(),
     val xpEarned: Int = 0,
+    val oldRank: RankProgress? = null,
+    val newRank: RankProgress? = null,
+    val rankedUp: Boolean = false,
     val saveStatusMessage: String? = null
 )
 
 class DropzoneViewModel(
     private val repository: DropzoneRepository?,
+    private val offlineStore: LocalOfflineStore?,
     val currentUserId: String,
     initialDisplayName: String?,
     val isGuest: Boolean = false
@@ -86,8 +92,39 @@ class DropzoneViewModel(
     private val _lastResults = MutableStateFlow<LastResultsState?>(null)
     val lastResults: StateFlow<LastResultsState?> = _lastResults.asStateFlow()
 
-    // In-memory state used strictly when playing in local Guest Mode (zero Firestore calls)
-    private val _guestProfile = MutableStateFlow(defaultProfile(currentUserId, initialDisplayName ?: "Survivor"))
+    // Vault Clothes & Backpack selection (100% Free & persisted offline!)
+    private val _selectedClothId = MutableStateFlow(offlineStore?.loadClothId() ?: GameCatalog.vaultClothes.first().id)
+    val selectedClothId: StateFlow<String> = _selectedClothId.asStateFlow()
+
+    private val _selectedBackpackId = MutableStateFlow(offlineStore?.loadBackpackId() ?: GameCatalog.vaultBackpacks.first().id)
+    val selectedBackpackId: StateFlow<String> = _selectedBackpackId.asStateFlow()
+
+    // 8-Tier Rank Points (LV.1 Bronze → LV.8 Legend)
+    private val _rankPoints = MutableStateFlow(offlineStore?.loadRankPoints() ?: 0)
+    val rankPoints: StateFlow<Int> = _rankPoints.asStateFlow()
+
+    // 4-Player Lobby Squad Chat
+    private var nextLobbyMsgId = 1
+    private val _lobbySquadNames = MutableStateFlow(listOf("ARJUN", "KABIR", "PRIYA"))
+    val lobbySquadNames: StateFlow<List<String>> = _lobbySquadNames.asStateFlow()
+
+    private val _lobbySquadChat = MutableStateFlow(
+        listOf(
+            SquadChatMessage("lb_0", "ARJUN", "Squad ready! 40-player India Map lobby is open.", false, true),
+            SquadChatMessage("lb_1", "PRIYA", "Let's land near Madhya Pradesh houses & grab guns!", false, true)
+        )
+    )
+    val lobbySquadChat: StateFlow<List<SquadChatMessage>> = _lobbySquadChat.asStateFlow()
+
+    // Prompt shown when a Guest taps Ranked 4-player mode
+    private val _showRankedLoginDialog = MutableStateFlow(false)
+    val showRankedLoginDialog: StateFlow<Boolean> = _showRankedLoginDialog.asStateFlow()
+
+    // Local Guest profile (persisted via LocalOfflineStore)
+    private val _guestProfile = MutableStateFlow(
+        offlineStore?.loadGuestProfile(currentUserId, initialDisplayName ?: "Survivor")
+            ?: defaultProfile(currentUserId, initialDisplayName ?: "Survivor")
+    )
     private val _guestMatches = MutableStateFlow<List<MatchRecord>>(emptyList())
     private val _guestAchievements = MutableStateFlow<List<AchievementRecord>>(emptyList())
 
@@ -163,14 +200,14 @@ class DropzoneViewModel(
 
     val leaderboardState: StateFlow<UiState<List<LeaderboardEntry>>> = if (isGuest || repository == null) {
         _guestProfile.map<PlayerProfile, UiState<List<LeaderboardEntry>>> { p ->
-            val rating = 1000L + p.wins * 120L + p.kills * 18L + p.matchesPlayed * 8L
+            val rating = 1000L + _rankPoints.value.toLong() + p.wins * 120L + p.kills * 18L
             UiState.Success(
                 listOf(
                     LeaderboardEntry(
                         id = p.userId,
                         userId = p.userId,
-                        callsign = "${p.callsign} (Guest)",
-                        level = p.level,
+                        callsign = "${p.callsign} (Offline Free)",
+                        level = GameCatalog.rankForPoints(_rankPoints.value).tier.level.toLong(),
                         wins = p.wins,
                         kills = p.kills,
                         matchesPlayed = p.matchesPlayed,
@@ -223,6 +260,10 @@ class DropzoneViewModel(
         }
     }
 
+    fun dismissRankedLoginDialog() {
+        _showRankedLoginDialog.value = false
+    }
+
     fun clearToast() {
         _toastMessage.value = null
     }
@@ -231,30 +272,80 @@ class DropzoneViewModel(
         _toastMessage.value = msg
     }
 
+    fun selectCloth(clothId: String) {
+        _selectedClothId.value = clothId
+        offlineStore?.saveClothId(clothId)
+        val cloth = GameCatalog.clothById(clothId)
+        showToast("Equipped ${cloth.name} (Free)")
+    }
+
+    fun selectBackpack(backpackId: String) {
+        _selectedBackpackId.value = backpackId
+        offlineStore?.saveBackpackId(backpackId)
+        val bag = GameCatalog.backpackById(backpackId)
+        showToast("Equipped ${bag.name} (Free)")
+    }
+
+    fun sendLobbySquadMessage(rawText: String, isQuickRadio: Boolean = false) {
+        val text = rawText.trim().take(100)
+        if (text.isEmpty()) return
+        val callsign = currentProfileOrDefault().callsign.uppercase()
+        val updated = _lobbySquadChat.value.toMutableList()
+        updated.add(
+            SquadChatMessage("lb_${nextLobbyMsgId++}", callsign, text, isMine = true, isQuickRadio = isQuickRadio)
+        )
+        val replyName = _lobbySquadNames.value[nextLobbyMsgId % _lobbySquadNames.value.size]
+        val replyText = when {
+            text.contains("house", ignoreCase = true) -> "Roger! Checking houses for AWM & AK-47."
+            text.contains("medkit", ignoreCase = true) -> "I'll bring extra medkits in my pack!"
+            text.contains("rush", ignoreCase = true) -> "Ready to push with our 4-player squad!"
+            text.contains("zone", ignoreCase = true) -> "Moving to safe zone together!"
+            else -> "Copy that, ready to drop on India Map!"
+        }
+        updated.add(
+            SquadChatMessage("lb_${nextLobbyMsgId++}", replyName, replyText, isMine = false, isQuickRadio = true)
+        )
+        _lobbySquadChat.value = updated.takeLast(20)
+    }
+
     fun selectMode(mode: GameMode) {
+        if (mode.requiresLogin && isGuest) {
+            _showRankedLoginDialog.value = true
+            return
+        }
+        val firestoreMode = mode.firestoreMode
         if (isGuest || repository == null) {
-            _guestProfile.value = _guestProfile.value.copy(selectedMode = mode.id)
-            showToast("${mode.label} mode selected")
+            val next = _guestProfile.value.copy(selectedMode = mode.id)
+            _guestProfile.value = next
+            offlineStore?.saveGuestProfile(next)
+            showToast("${mode.label} mode selected (40 Players)")
         } else {
-            updateProfile(mapOf("selectedMode" to mode.id), "${mode.label} mode selected")
+            updateProfile(mapOf("selectedMode" to firestoreMode), "${mode.label} mode selected (40 Players)")
+            // Also keep ranked intent locally when chosen
+            _guestProfile.value = _guestProfile.value.copy(selectedMode = mode.id)
         }
         _screen.value = AppScreen.LOBBY
     }
 
     fun equipWeapon(slotIndex: Int, weaponId: String) {
+        val wp = GameCatalog.weaponById(weaponId)
         if (isGuest || repository == null) {
-            _guestProfile.value = if (slotIndex == 0) _guestProfile.value.copy(primaryWeaponId = weaponId)
+            val next = if (slotIndex == 0) _guestProfile.value.copy(primaryWeaponId = weaponId)
             else _guestProfile.value.copy(secondaryWeaponId = weaponId)
-            showToast("Loadout saved")
+            _guestProfile.value = next
+            offlineStore?.saveGuestProfile(next)
+            showToast("${wp.name} equipped (Free)")
         } else {
             val key = if (slotIndex == 0) "primaryWeaponId" else "secondaryWeaponId"
-            updateProfile(mapOf(key to weaponId), "Loadout saved")
+            updateProfile(mapOf(key to weaponId), "${wp.name} equipped (Free)")
         }
     }
 
     fun selectOperator(operatorId: String) {
         if (isGuest || repository == null) {
-            _guestProfile.value = _guestProfile.value.copy(selectedOperatorId = operatorId)
+            val next = _guestProfile.value.copy(selectedOperatorId = operatorId)
+            _guestProfile.value = next
+            offlineStore?.saveGuestProfile(next)
             showToast("Character equipped")
         } else {
             updateProfile(mapOf("selectedOperatorId" to operatorId), "Character equipped")
@@ -263,7 +354,9 @@ class DropzoneViewModel(
 
     fun selectSkin(skinId: String) {
         if (isGuest || repository == null) {
-            _guestProfile.value = _guestProfile.value.copy(selectedSkinId = skinId)
+            val next = _guestProfile.value.copy(selectedSkinId = skinId)
+            _guestProfile.value = next
+            offlineStore?.saveGuestProfile(next)
             showToast("Skin equipped")
         } else {
             updateProfile(mapOf("selectedSkinId" to skinId), "Skin equipped")
@@ -282,7 +375,7 @@ class DropzoneViewModel(
     ) {
         if (isGuest || repository == null) {
             val cur = _guestProfile.value
-            _guestProfile.value = cur.copy(
+            val next = cur.copy(
                 graphicsProfile = graphics?.id ?: cur.graphicsProfile,
                 targetFps = targetFps?.toLong() ?: cur.targetFps,
                 batterySaver = batterySaver ?: cur.batterySaver,
@@ -292,6 +385,8 @@ class DropzoneViewModel(
                 sensitivity = sensitivity?.coerceIn(10, 200)?.toLong() ?: cur.sensitivity,
                 callsign = callsign?.let { DropzoneRepository.sanitizeCallsign(it) } ?: cur.callsign
             )
+            _guestProfile.value = next
+            offlineStore?.saveGuestProfile(next)
             if (callsign != null) showToast("Callsign updated")
             return
         }
@@ -322,16 +417,24 @@ class DropzoneViewModel(
     }
 
     fun startMatchmaking() {
+        val activeMode = GameMode.fromId(
+            if (!isGuest && _guestProfile.value.selectedMode == GameMode.RANKED_SQUAD.id) GameMode.RANKED_SQUAD.id
+            else currentProfileOrDefault().selectedMode
+        )
+        if (activeMode.requiresLogin && isGuest) {
+            _showRankedLoginDialog.value = true
+            return
+        }
         matchmakingJob?.cancel()
         _screen.value = AppScreen.MATCHMAKING
-        _matchmaking.value = MatchmakingState(active = true, foundPlayers = 4, totalPlayers = 20, secondsRemaining = 3)
+        _matchmaking.value = MatchmakingState(active = true, foundPlayers = 4, totalPlayers = GameCatalog.TOTAL_PLAYERS, secondsRemaining = 3)
         matchmakingJob = viewModelScope.launch {
-            val steps = listOf(3 to 10, 2 to 16, 1 to 20)
+            val steps = listOf(3 to 14, 2 to 28, 1 to 40)
             for ((sec, players) in steps) {
                 _matchmaking.value = _matchmaking.value.copy(foundPlayers = players, secondsRemaining = sec)
                 delay(650L)
             }
-            launchMatch()
+            launchMatch(activeMode)
         }
     }
 
@@ -342,9 +445,8 @@ class DropzoneViewModel(
         _screen.value = AppScreen.LOBBY
     }
 
-    private fun launchMatch() {
+    private fun launchMatch(mode: GameMode) {
         val profile = currentProfileOrDefault()
-        val mode = GameMode.fromId(profile.selectedMode)
         val masterVol = profile.masterVolume.toInt()
         val sfxVol = profile.sfxVolume.toInt()
 
@@ -353,6 +455,7 @@ class DropzoneViewModel(
             playerName = profile.callsign,
             primaryWeaponId = profile.primaryWeaponId,
             secondaryWeaponId = profile.secondaryWeaponId,
+            equippedBackpackId = _selectedBackpackId.value,
             sensitivityPct = profile.sensitivity.toInt(),
             onShotFired = { cat -> soundEngine.playShot(cat, masterVol, sfxVol) },
             onHitConfirmed = { soundEngine.playHitmarker(masterVol, sfxVol) },
@@ -371,10 +474,20 @@ class DropzoneViewModel(
         if (summary.victory) {
             soundEngine.playVictory(profile.masterVolume.toInt(), profile.sfxVolume.toInt())
         }
+
+        // Update 8-Tier Rank Points (LV.1–LV.8)
+        val oldRp = _rankPoints.value
+        val newRp = (oldRp + summary.rpDelta).coerceAtLeast(0)
+        val oldRank = GameCatalog.rankForPoints(oldRp)
+        val newRank = GameCatalog.rankForPoints(newRp)
+        val rankedUp = newRank.tier.level > oldRank.tier.level
+        _rankPoints.value = newRp
+        offlineStore?.saveRankPoints(newRp)
+
         val baseXp = when {
             summary.placement == 1 -> 280
             summary.placement <= 5 -> 160
-            summary.placement <= 10 -> 100
+            summary.placement <= 15 -> 100
             else -> 50
         } + summary.kills * 45 + summary.revives * 35 + (summary.survivalSeconds / 10)
 
@@ -395,7 +508,7 @@ class DropzoneViewModel(
             val bonus = unlocked.sumOf { c -> GameCatalog.achievements.firstOrNull { it.code == c }?.xpBonus ?: 0 }
             val totalXp = baseXp + bonus
             val newXp = profile.xp + totalXp
-            _guestProfile.value = profile.copy(
+            val nextProfile = profile.copy(
                 xp = newXp,
                 level = GameCatalog.levelFromXp(newXp).toLong(),
                 wins = profile.wins + if (summary.placement == 1) 1L else 0L,
@@ -404,10 +517,13 @@ class DropzoneViewModel(
                 damageDealt = profile.damageDealt + summary.damageDealt,
                 revives = profile.revives + summary.revives
             )
+            _guestProfile.value = nextProfile
+            offlineStore?.saveGuestProfile(nextProfile)
+
             _guestMatches.value = listOf(
                 MatchRecord(
-                    id = "guest_${System.currentTimeMillis()}",
-                    mode = summary.mode.id,
+                    id = "offline_${System.currentTimeMillis()}",
+                    mode = summary.mode.firestoreMode,
                     placement = summary.placement.toLong(),
                     totalPlayers = summary.totalPlayers.toLong(),
                     kills = summary.kills.toLong(),
@@ -424,7 +540,10 @@ class DropzoneViewModel(
                 summary = summary,
                 newlyUnlockedAchievements = unlocked,
                 xpEarned = totalXp,
-                saveStatusMessage = "Guest Mode (local only · sign in with Google to save online)"
+                oldRank = oldRank,
+                newRank = newRank,
+                rankedUp = rankedUp,
+                saveStatusMessage = "Saved offline on device · Free play"
             )
             _activeEngine.value = null
             _screen.value = AppScreen.RESULTS
@@ -434,6 +553,9 @@ class DropzoneViewModel(
         _lastResults.value = LastResultsState(
             summary = summary,
             xpEarned = baseXp,
+            oldRank = oldRank,
+            newRank = newRank,
+            rankedUp = rankedUp,
             saveStatusMessage = "Syncing match results..."
         )
         _activeEngine.value = null
@@ -443,7 +565,7 @@ class DropzoneViewModel(
             val res = repository.recordMatchResult(
                 userId = currentUserId,
                 currentProfile = profile,
-                mode = summary.mode.id,
+                mode = summary.mode.firestoreMode,
                 placement = summary.placement,
                 totalPlayers = summary.totalPlayers,
                 kills = summary.kills,
@@ -455,11 +577,11 @@ class DropzoneViewModel(
             res.onSuccess { unlocked ->
                 _lastResults.value = _lastResults.value?.copy(
                     newlyUnlockedAchievements = unlocked,
-                    saveStatusMessage = "Synced to cloud progression"
+                    saveStatusMessage = "Synced to cloud & rank ladder"
                 )
             }.onFailure { err ->
                 _lastResults.value = _lastResults.value?.copy(
-                    saveStatusMessage = "Sync failed: ${err.localizedMessage ?: "offline"}"
+                    saveStatusMessage = "Saved locally (${err.localizedMessage ?: "offline"})"
                 )
             }
         }
@@ -477,7 +599,10 @@ class DropzoneViewModel(
         fun defaultProfile(uid: String, displayName: String?): PlayerProfile = PlayerProfile(
             id = uid,
             userId = uid,
-            callsign = DropzoneRepository.sanitizeCallsign(displayName ?: "Operator")
+            callsign = DropzoneRepository.sanitizeCallsign(displayName ?: "Survivor"),
+            selectedMode = "SQUAD",
+            primaryWeaponId = "m4a1",
+            secondaryWeaponId = "mp40"
         )
     }
 }

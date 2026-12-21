@@ -8,7 +8,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,16 +33,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.GameCatalog
 import com.example.model.GameMode
+import com.example.ui.components.IndiaMapGeometry.drawIndiaLandmass
 import com.example.ui.theme.BorderHairline
 import com.example.ui.theme.FlareOrange
 import com.example.ui.theme.ObsidianVoid
@@ -79,56 +77,42 @@ fun MatchmakingScreen(
             .fillMaxSize()
             .background(ObsidianVoid)
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.img_island_map),
-            contentDescription = stringResource(R.string.cd_island_map),
-            contentScale = ContentScale.Crop,
+        Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .alpha(0.24f)
-        )
+                .alpha(0.32f)
+        ) {
+            drawIndiaLandmass(0f, 0f, size.width, size.height)
+            GameCatalog.indiaStates.forEach { st ->
+                drawCircle(
+                    color = if (st.lootTier == "HIGH") FlareOrange else SignalEmerald,
+                    radius = 5f,
+                    center = Offset(st.xNorm * size.width, st.yNorm * size.height)
+                )
+            }
+        }
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 32.dp),
+                .padding(horizontal = 24.dp, vertical = 26.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "DEPLOYMENT BRIEFING",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ZoneCyan
-                )
+                Text("INDIA MAP DEPLOYMENT", style = MaterialTheme.typography.labelSmall, color = ZoneCyan)
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.matchmaking_title),
-                    style = MaterialTheme.typography.displayMedium,
-                    color = TextPrimary
-                )
-                Text(
-                    text = "${mode.label} · VERDANT REACH ISLAND",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = FlareOrange
-                )
+                Text(stringResource(R.string.matchmaking_title), style = MaterialTheme.typography.displayMedium, color = TextPrimary)
+                Text("${mode.label} · 28 INDIAN STATES · 40 PLAYERS", style = MaterialTheme.typography.labelMedium, color = FlareOrange)
             }
 
-            // Animated Tactical Radar
-            Box(
-                modifier = Modifier.size(230.dp),
-                contentAlignment = Alignment.Center
-            ) {
+            Box(modifier = Modifier.size(210.dp), contentAlignment = Alignment.Center) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val r = size.minDimension / 2f - 6f
                     val center = Offset(size.width / 2f, size.height / 2f)
                     drawCircle(color = ZoneCyan.copy(alpha = 0.08f), radius = r, center = center)
                     drawCircle(color = ZoneCyan.copy(alpha = 0.45f), radius = r, center = center, style = Stroke(width = 3f))
                     drawCircle(color = ZoneCyan.copy(alpha = 0.25f), radius = r * 0.66f, center = center, style = Stroke(width = 1.5f))
-                    drawCircle(color = ZoneCyan.copy(alpha = 0.25f), radius = r * 0.33f, center = center, style = Stroke(width = 1.5f))
-                    drawLine(ZoneCyan.copy(alpha = 0.2f), Offset(center.x - r, center.y), Offset(center.x + r, center.y), 1f)
-                    drawLine(ZoneCyan.copy(alpha = 0.2f), Offset(center.x, center.y - r), Offset(center.x, center.y + r), 1f)
-
                     val rad = Math.toRadians(sweep.toDouble())
                     drawLine(
                         color = FlareOrange,
@@ -136,10 +120,6 @@ fun MatchmakingScreen(
                         end = Offset(center.x + (cos(rad) * r).toFloat(), center.y + (sin(rad) * r).toFloat()),
                         strokeWidth = 4f
                     )
-                    // Blip dots representing matched operators
-                    drawCircle(SignalEmerald, radius = 6f, center = Offset(center.x - r * 0.35f, center.y - r * 0.25f))
-                    drawCircle(FlareOrange, radius = 5f, center = Offset(center.x + r * 0.42f, center.y + r * 0.18f))
-                    drawCircle(ZoneCyan, radius = 5f, center = Offset(center.x - r * 0.12f, center.y + r * 0.52f))
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
@@ -148,34 +128,20 @@ fun MatchmakingScreen(
                         color = TextPrimary,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = "OPERATORS READY",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = SignalEmerald
-                    )
+                    Text("PLAYERS JOINING", style = MaterialTheme.typography.labelSmall, color = SignalEmerald)
                 }
             }
 
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = SlateContainer.copy(alpha = 0.92f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+            Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Surface(shape = RoundedCornerShape(12.dp), color = SlateContainer.copy(alpha = 0.92f), modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("DROPPING IN", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                             Text("${state.secondsRemaining}s", style = MaterialTheme.typography.labelMedium, color = FlareOrange, fontWeight = FontWeight.Bold)
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(6.dp))
                         LinearProgressIndicator(
-                            progress = { state.foundPlayers.toFloat() / state.totalPlayers.toFloat() },
+                            progress = { state.foundPlayers.toFloat() / state.totalPlayers.toFloat().coerceAtLeast(1f) },
                             color = FlareOrange,
                             trackColor = ObsidianVoid,
                             modifier = Modifier
@@ -183,18 +149,14 @@ fun MatchmakingScreen(
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(3.dp))
                         )
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("REGION: ${state.region}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                             Text("PING: ${state.pingMs} ms", style = MaterialTheme.typography.labelSmall, color = SignalEmerald)
                         }
                     }
                 }
-
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 OutlinedButton(
                     onClick = onCancel,
                     shape = RoundedCornerShape(10.dp),
@@ -202,13 +164,10 @@ fun MatchmakingScreen(
                     border = androidx.compose.foundation.BorderStroke(1.dp, BorderHairline),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .height(48.dp)
                         .testTag("matchmaking_cancel_button")
                 ) {
-                    Text(
-                        text = stringResource(R.string.matchmaking_cancel).uppercase(),
-                        style = MaterialTheme.typography.labelLarge
-                    )
+                    Text(stringResource(R.string.matchmaking_cancel).uppercase(), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
